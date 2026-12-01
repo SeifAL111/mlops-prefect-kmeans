@@ -86,6 +86,30 @@ def task_evaluate_model(model, X_processed, sample_size: int = 5000) -> float:
     return evaluate_model(model, X_processed[:sample_size])
 
 
+@task(name="7-start-api")
+def task_start_api(
+    host: str = "0.0.0.0",
+    port: int = 8000,
+    reload: bool = True,
+) -> None:
+    """Lance le serveur FastAPI avec Uvicorn."""
+    logger = get_run_logger()
+    cmd = [
+        sys.executable,
+        "-m",
+        "uvicorn",
+        "app:app",
+        "--host",
+        host,
+        "--port",
+        str(port),
+    ]
+    if reload:
+        cmd.append("--reload")
+    logger.info("Démarrage de FastAPI sur http://%s:%s ...", host, port)
+    subprocess.run(cmd, check=True)
+
+
 @flow(name="all", log_prints=True)
 def flow_all(
     file_path: str = DATA_PATH,
@@ -117,10 +141,21 @@ def flow_evaluate(file_path: str = DATA_PATH, model_path: str = MODEL_PATH):
     return task_evaluate_model(model, X_scaled)
 
 
+@flow(name="api", log_prints=True)
+def flow_api(
+    host: str = "0.0.0.0",
+    port: int = 8000,
+    reload: bool = True,
+):
+    """Démarre l'API REST FastAPI."""
+    task_start_api(host=host, port=port, reload=reload)
+
+
 FLOWS = {
     "all": flow_all,
     "train": flow_train,
     "evaluate": flow_evaluate,
+    "api": flow_api,
 }
 
 
@@ -130,7 +165,7 @@ if __name__ == "__main__":
         "--flow",
         choices=FLOWS.keys(),
         default="all",
-        help="Nom du flow à exécuter (all, train, evaluate)",
+        help="Nom du flow à exécuter (all, train, evaluate, api)",
     )
     args = parser.parse_args()
     FLOWS[args.flow]()
