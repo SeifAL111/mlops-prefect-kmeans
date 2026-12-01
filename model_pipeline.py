@@ -1,11 +1,32 @@
 import joblib
+import mlflow
+import mlflow.sklearn
 import pandas as pd
 from sklearn.cluster import KMeans
 from sklearn.metrics import silhouette_score
 from sklearn.preprocessing import StandardScaler
 
+TRACKING_URI = "sqlite:///mlflow.db"
+EXPERIMENT_NAME = "kmeans_adult_k4"
+FEATURES = [
+    "age",
+    "education-num",
+    "capital-gain",
+    "capital-loss",
+    "hours-per-week",
+]
 
-def prepare_data(file_path="adult.data"):
+
+def configure_mlflow(
+    tracking_uri: str = TRACKING_URI,
+    experiment_name: str = EXPERIMENT_NAME,
+) -> None:
+    """Configure le tracking URI SQLite et l'expérience MLflow."""
+    mlflow.set_tracking_uri(tracking_uri)
+    mlflow.set_experiment(experiment_name)
+
+
+def prepare_data(file_path: str = "adult.data"):
     """
     Charge et prétraite le dataset Adult pour le clustering K-Means.
     """
@@ -27,20 +48,9 @@ def prepare_data(file_path="adult.data"):
         "income",
     ]
 
-    # Chargement du fichier
     df = pd.read_csv(file_path, names=col_names, sep=r"\s*,\s*", engine="python")
+    X = df[FEATURES].copy()
 
-    # Sélection des variables numériques clés pour le K-Means
-    features = [
-        "age",
-        "education-num",
-        "capital-gain",
-        "capital-loss",
-        "hours-per-week",
-    ]
-    X = df[features].copy()
-
-    # Normalisation des données
     scaler = StandardScaler()
     X_scaled = scaler.fit_transform(X)
 
@@ -48,30 +58,79 @@ def prepare_data(file_path="adult.data"):
     return X_scaled, scaler
 
 
-def train_model(X_processed, n_clusters=4):
-    """Entraîne un modèle K-Means sur les données normalisées."""
-    kmeans = KMeans(n_clusters=n_clusters, random_state=42, n_init=10)
+def train_model(
+    X_processed,
+    n_clusters: int = 4,
+    random_state: int = 42,
+    n_init: int = 10,
+    log_mlflow: bool = True,
+):
+    """Entraîne un modèle K-Means et consigne paramètres, métriques et modèle dans MLflow."""
+    kmeans = KMeans(
+        n_clusters=n_clusters,
+        random_state=random_state,
+        n_init=n_init,
+    )
     kmeans.fit(X_processed)
     print(f"Modèle K-Means entraîné avec succès (k={n_clusters}).")
+
+    if log_mlflow:
+        configure_mlflow()
+        with mlflow.start_run(run_name=f"kmeans_k{n_clusters}"):
+            mlflow.log_param("n_clusters", n_clusters)
+            mlflow.log_param("random_state", random_state)
+            mlflow.log_param("n_init", n_init)
+            mlflow.log_param("features", ", ".join(FEATURES))
+            mlflow.log_param("n_samples", len(X_processed))
+
+            mlflow.log_metric("inertia", float(kmeans.inertia_))
+            mlflow.sklearn.log_model(kmeans, artifact_path="kmeans_model")
+
     return kmeans
 
 
-def save_model(model, filepath="kmeans_model.joblib"):
-    """Sauvegarde le modèle sur le disque."""
+def save_model(
+    model,
+    filepath: str = "kmeans_model.joblib",
+    log_mlflow: bool = True,
+) -> None:
+    """Sauvegarde le modèle sur le disque et l'ajoute comme artefact MLflow."""
     joblib.dump(model, filepath)
     print(f"Modèle sauvegardé dans : {filepath}")
 
+    if log_mlflow:
+        configure_mlflow()
+        active_run = mlflow.active_run()
+        if active_run is not None:
+            mlflow.log_artifact(filepath, artifact_path="serialized_model")
+        else:
+            with mlflow.start_run(run_name="save_model_artifact"):
+                mlflow.log_artifact(filepath, artifact_path="serialized_model")
 
-def evaluate_model(model, X_processed):
-    """Évalue le modèle de clustering (score de silhouette)."""
-    # Prédiction des labels pour l'échantillon fourni
+
+def evaluate_model(
+    model,
+    X_processed,
+    log_mlflow: bool = True,
+) -> float:
+    """Évalue le modèle de clustering (score de silhouette) et loggue la métrique."""
     labels = model.predict(X_processed)
-    score = silhouette_score(X_processed, labels)
+    score = float(silhouette_score(X_processed, labels))
     print(f"Score de silhouette du clustering : {score:.4f}")
+
+    if log_mlflow:
+        configure_mlflow()
+        active_run = mlflow.active_run()
+        if active_run is not None:
+            mlflow.log_metric("silhouette_score", score)
+        else:
+            with mlflow.start_run(run_name="evaluate_kmeans"):
+                mlflow.log_metric("silhouette_score", score)
+
     return score
 
 
-def load_model(filepath="kmeans_model.joblib"):
+def load_model(filepath: str = "kmeans_model.joblib"):
     """Charge un modèle sauvegardé depuis le disque."""
     model = joblib.load(filepath)
     print(f"Modèle chargé avec succès depuis : {filepath}")

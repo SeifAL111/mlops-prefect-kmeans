@@ -7,6 +7,9 @@ from prefect import flow, task
 from prefect.logging import get_run_logger
 
 from model_pipeline import (
+    EXPERIMENT_NAME,
+    TRACKING_URI,
+    configure_mlflow,
     evaluate_model,
     load_model,
     prepare_data,
@@ -63,14 +66,14 @@ def task_prepare_data(file_path: str = DATA_PATH):
 
 @task(name="3-train-model")
 def task_train_model(X_processed, n_clusters: int = 4):
-    """Entraîne le modèle K-Means."""
-    return train_model(X_processed, n_clusters=n_clusters)
+    """Entraîne le modèle K-Means et loggue dans MLflow."""
+    return train_model(X_processed, n_clusters=n_clusters, log_mlflow=True)
 
 
 @task(name="4-save-model")
 def task_save_model(model, filepath: str = MODEL_PATH) -> str:
-    """Sauvegarde le modèle au format joblib."""
-    save_model(model, filepath)
+    """Sauvegarde le modèle au format joblib et en artefact MLflow."""
+    save_model(model, filepath, log_mlflow=True)
     return filepath
 
 
@@ -82,8 +85,8 @@ def task_load_model(filepath: str = MODEL_PATH):
 
 @task(name="6-evaluate-model")
 def task_evaluate_model(model, X_processed, sample_size: int = 5000) -> float:
-    """Évalue le modèle avec le score de silhouette."""
-    return evaluate_model(model, X_processed[:sample_size])
+    """Évalue le modèle avec le score de silhouette et loggue dans MLflow."""
+    return evaluate_model(model, X_processed[:sample_size], log_mlflow=True)
 
 
 @task(name="7-start-api")
@@ -107,6 +110,34 @@ def task_start_api(
     if reload:
         cmd.append("--reload")
     logger.info("Démarrage de FastAPI sur http://%s:%s ...", host, port)
+    subprocess.run(cmd, check=True)
+
+
+@task(name="8-start-mlflow-ui")
+def task_start_mlflow_ui(
+    backend_store_uri: str = TRACKING_URI,
+    host: str = "0.0.0.0",
+    port: int = 5000,
+) -> None:
+    """Lance l'interface MLflow avec le backend SQLite configuré."""
+    logger = get_run_logger()
+    configure_mlflow(tracking_uri=backend_store_uri, experiment_name=EXPERIMENT_NAME)
+    cmd = [
+        "mlflow",
+        "ui",
+        "--backend-store-uri",
+        backend_store_uri,
+        "--host",
+        host,
+        "--port",
+        str(port),
+    ]
+    logger.info(
+        "Démarrage de MLflow UI sur http://%s:%s (backend=%s) ...",
+        host,
+        port,
+        backend_store_uri,
+    )
     subprocess.run(cmd, check=True)
 
 
@@ -151,11 +182,26 @@ def flow_api(
     task_start_api(host=host, port=port, reload=reload)
 
 
+@flow(name="mlflow-ui", log_prints=True)
+def flow_mlflow_ui(
+    backend_store_uri: str = TRACKING_URI,
+    host: str = "0.0.0.0",
+    port: int = 5000,
+):
+    """Démarre l'interface utilisateur MLflow de manière automatisée."""
+    task_start_mlflow_ui(
+        backend_store_uri=backend_store_uri,
+        host=host,
+        port=port,
+    )
+
+
 FLOWS = {
     "all": flow_all,
     "train": flow_train,
     "evaluate": flow_evaluate,
     "api": flow_api,
+    "mlflow-ui": flow_mlflow_ui,
 }
 
 
@@ -165,7 +211,7 @@ if __name__ == "__main__":
         "--flow",
         choices=FLOWS.keys(),
         default="all",
-        help="Nom du flow à exécuter (all, train, evaluate, api)",
+        help="Nom du flow à exécuter (all, train, evaluate, api, mlflow-ui)",
     )
     args = parser.parse_args()
     FLOWS[args.flow]()
