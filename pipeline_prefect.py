@@ -22,6 +22,11 @@ MODEL_PATH = "kmeans_model.joblib"
 REPO_URL = "https://github.com/SeifAL111/mlops-prefect-kmeans.git"
 REPO_BRANCH = "master"
 
+DOCKER_IMAGE_NAME = "seifeddine_alaimi_4das_i9_mlops"
+DOCKERHUB_REPO = "seifal111/seifeddine_alaimi_4das_i9_mlops"
+DOCKER_TAG = "latest"
+CONTAINER_NAME = "kmeans-api"
+
 
 @task(name="0-fetch-project")
 def task_fetch_project(
@@ -141,6 +146,78 @@ def task_start_mlflow_ui(
     subprocess.run(cmd, check=True)
 
 
+@task(name="9-docker-build")
+def task_docker_build(
+    image_name: str = DOCKER_IMAGE_NAME,
+    tag: str = DOCKER_TAG,
+    context_dir: str = ".",
+) -> str:
+    """Construit l'image Docker locale."""
+    logger = get_run_logger()
+    full_image = f"{image_name}:{tag}"
+    logger.info("Construction de l'image Docker %s ...", full_image)
+    subprocess.run(
+        ["docker", "build", "-t", full_image, context_dir],
+        check=True,
+    )
+    logger.info("Image %s construite avec succès.", full_image)
+    return full_image
+
+
+@task(name="10-docker-push")
+def task_docker_push(
+    source_image: str = f"{DOCKER_IMAGE_NAME}:{DOCKER_TAG}",
+    dockerhub_repo: str = DOCKERHUB_REPO,
+    tag: str = DOCKER_TAG,
+) -> str:
+    """Tague puis pousse l'image vers Docker Hub."""
+    logger = get_run_logger()
+    target_image = f"{dockerhub_repo}:{tag}"
+    subprocess.run(["docker", "tag", source_image, target_image], check=True)
+    logger.info("Push de l'image %s vers Docker Hub ...", target_image)
+    subprocess.run(["docker", "push", target_image], check=True)
+    logger.info("Image %s publiée sur Docker Hub.", target_image)
+    return target_image
+
+
+@task(name="11-docker-run")
+def task_docker_run(
+    image: str = f"{DOCKERHUB_REPO}:{DOCKER_TAG}",
+    container_name: str = CONTAINER_NAME,
+    host_port: int = 8000,
+    container_port: int = 8000,
+) -> None:
+    """Redémarre proprement le conteneur FastAPI sur le port spécifié."""
+    logger = get_run_logger()
+    subprocess.run(
+        ["docker", "rm", "-f", container_name],
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    logger.info(
+        "Démarrage du conteneur %s (%s) sur %s:%s ...",
+        container_name,
+        image,
+        host_port,
+        container_port,
+    )
+    subprocess.run(
+        [
+            "docker",
+            "run",
+            "-d",
+            "--name",
+            container_name,
+            "-p",
+            f"{host_port}:{container_port}",
+            image,
+        ],
+        check=True,
+    )
+    logger.info("Conteneur %s actif.", container_name)
+
+
 @flow(name="all", log_prints=True)
 def flow_all(
     file_path: str = DATA_PATH,
@@ -196,12 +273,40 @@ def flow_mlflow_ui(
     )
 
 
+@flow(name="cd", log_prints=True)
+def flow_cd(
+    fetch_repo: bool = False,
+    image_name: str = DOCKER_IMAGE_NAME,
+    dockerhub_repo: str = DOCKERHUB_REPO,
+    tag: str = DOCKER_TAG,
+    container_name: str = CONTAINER_NAME,
+    host_port: int = 8000,
+    container_port: int = 8000,
+):
+    """Pipeline CD : mise à jour optionnelle du code, build, push Docker Hub et déploiement du conteneur."""
+    if fetch_repo:
+        task_fetch_project()
+    local_image = task_docker_build(image_name=image_name, tag=tag, context_dir=".")
+    remote_image = task_docker_push(
+        source_image=local_image,
+        dockerhub_repo=dockerhub_repo,
+        tag=tag,
+    )
+    task_docker_run(
+        image=remote_image,
+        container_name=container_name,
+        host_port=host_port,
+        container_port=container_port,
+    )
+
+
 FLOWS = {
     "all": flow_all,
     "train": flow_train,
     "evaluate": flow_evaluate,
     "api": flow_api,
     "mlflow-ui": flow_mlflow_ui,
+    "cd": flow_cd,
 }
 
 
@@ -211,7 +316,7 @@ if __name__ == "__main__":
         "--flow",
         choices=FLOWS.keys(),
         default="all",
-        help="Nom du flow à exécuter (all, train, evaluate, api, mlflow-ui)",
+        help="Nom du flow à exécuter (all, train, evaluate, api, mlflow-ui, cd)",
     )
     args = parser.parse_args()
     FLOWS[args.flow]()
