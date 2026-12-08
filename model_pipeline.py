@@ -1,12 +1,13 @@
+import os
+
 import joblib
 import mlflow
-import mlflow.sklearn
 import pandas as pd
 from sklearn.cluster import KMeans
 from sklearn.metrics import silhouette_score
 from sklearn.preprocessing import StandardScaler
 
-TRACKING_URI = "sqlite:///mlflow.db"
+TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db")
 EXPERIMENT_NAME = "kmeans_adult_k4"
 FEATURES = [
     "age",
@@ -21,7 +22,7 @@ def configure_mlflow(
     tracking_uri: str = TRACKING_URI,
     experiment_name: str = EXPERIMENT_NAME,
 ) -> None:
-    """Configure le tracking URI SQLite et l'expérience MLflow."""
+    """Configure le tracking URI et l'expérience MLflow."""
     mlflow.set_tracking_uri(tracking_uri)
     mlflow.set_experiment(experiment_name)
 
@@ -58,6 +59,16 @@ def prepare_data(file_path: str = "adult.data"):
     return X_scaled, scaler
 
 
+def _safe_log_artifact(filepath: str, artifact_path: str) -> None:
+    """Envoie un artefact vers MLflow si le serveur accepte l'upload sans chemin /mlflow local."""
+    if not os.path.exists(filepath):
+        return
+    try:
+        mlflow.log_artifact(filepath, artifact_path=artifact_path)
+    except Exception as exc:
+        print(f"Avertissement artefact MLflow ({artifact_path}) ignoré : {exc}")
+
+
 def train_model(
     X_processed,
     n_clusters: int = 4,
@@ -65,7 +76,7 @@ def train_model(
     n_init: int = 10,
     log_mlflow: bool = True,
 ):
-    """Entraîne un modèle K-Means et consigne paramètres, métriques et modèle dans MLflow."""
+    """Entraîne un modèle K-Means et consigne paramètres et métriques dans MLflow."""
     kmeans = KMeans(
         n_clusters=n_clusters,
         random_state=random_state,
@@ -75,16 +86,14 @@ def train_model(
     print(f"Modèle K-Means entraîné avec succès (k={n_clusters}).")
 
     if log_mlflow:
-        configure_mlflow()
+        configure_mlflow(tracking_uri=TRACKING_URI, experiment_name=EXPERIMENT_NAME)
         with mlflow.start_run(run_name=f"kmeans_k{n_clusters}"):
             mlflow.log_param("n_clusters", n_clusters)
             mlflow.log_param("random_state", random_state)
             mlflow.log_param("n_init", n_init)
             mlflow.log_param("features", ", ".join(FEATURES))
             mlflow.log_param("n_samples", len(X_processed))
-
             mlflow.log_metric("inertia", float(kmeans.inertia_))
-            mlflow.sklearn.log_model(kmeans, artifact_path="kmeans_model")
 
     return kmeans
 
@@ -94,18 +103,18 @@ def save_model(
     filepath: str = "kmeans_model.joblib",
     log_mlflow: bool = True,
 ) -> None:
-    """Sauvegarde le modèle sur le disque et l'ajoute comme artefact MLflow."""
+    """Sauvegarde le modèle sur le disque et tente de l'ajouter comme artefact MLflow."""
     joblib.dump(model, filepath)
     print(f"Modèle sauvegardé dans : {filepath}")
 
     if log_mlflow:
-        configure_mlflow()
+        configure_mlflow(tracking_uri=TRACKING_URI, experiment_name=EXPERIMENT_NAME)
         active_run = mlflow.active_run()
         if active_run is not None:
-            mlflow.log_artifact(filepath, artifact_path="serialized_model")
+            _safe_log_artifact(filepath, artifact_path="serialized_model")
         else:
             with mlflow.start_run(run_name="save_model_artifact"):
-                mlflow.log_artifact(filepath, artifact_path="serialized_model")
+                _safe_log_artifact(filepath, artifact_path="serialized_model")
 
 
 def evaluate_model(
@@ -119,7 +128,7 @@ def evaluate_model(
     print(f"Score de silhouette du clustering : {score:.4f}")
 
     if log_mlflow:
-        configure_mlflow()
+        configure_mlflow(tracking_uri=TRACKING_URI, experiment_name=EXPERIMENT_NAME)
         active_run = mlflow.active_run()
         if active_run is not None:
             mlflow.log_metric("silhouette_score", score)
