@@ -273,6 +273,32 @@ def flow_mlflow_ui(
     )
 
 
+@flow(name="build", log_prints=True)
+def flow_build(
+    image_name: str = DOCKER_IMAGE_NAME,
+    tag: str = DOCKER_TAG,
+    context_dir: str = ".",
+):
+    """Construit uniquement l'image Docker."""
+    return task_docker_build(image_name=image_name, tag=tag, context_dir=context_dir)
+
+
+@flow(name="run", log_prints=True)
+def flow_run(
+    image: str = f"{DOCKERHUB_REPO}:{DOCKER_TAG}",
+    container_name: str = CONTAINER_NAME,
+    host_port: int = 8000,
+    container_port: int = 8000,
+):
+    """Lance ou redémarre le conteneur Docker."""
+    task_docker_run(
+        image=image,
+        container_name=container_name,
+        host_port=host_port,
+        container_port=container_port,
+    )
+
+
 @flow(name="cd", log_prints=True)
 def flow_cd(
     fetch_repo: bool = False,
@@ -306,6 +332,8 @@ FLOWS = {
     "evaluate": flow_evaluate,
     "api": flow_api,
     "mlflow-ui": flow_mlflow_ui,
+    "build": flow_build,
+    "run": flow_run,
     "cd": flow_cd,
 }
 
@@ -316,7 +344,7 @@ if __name__ == "__main__":
         "--flow",
         choices=FLOWS.keys(),
         default="all",
-        help="Nom du flow à exécuter (all, train, evaluate, api, mlflow-ui, cd)",
+        help="Nom du flow à exécuter (all, train, evaluate, api, mlflow-ui, build, run, cd)",
     )
     args = parser.parse_args()
     FLOWS[args.flow]()

@@ -1,5 +1,6 @@
 import numpy as np
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from model_pipeline import load_model, prepare_data
@@ -11,6 +12,14 @@ app = FastAPI(
     title="K-Means Adult Clustering API",
     description="Service REST pour prédire le cluster K-Means à partir des caractéristiques Adult.",
     version="1.0.0",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 _, scaler = prepare_data(DATA_PATH)

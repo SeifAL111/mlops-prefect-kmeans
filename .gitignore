@@ -9,3 +9,4 @@ __pycache__/
 logs/
 mlflow.db
 mlruns/
+mlflow_data/

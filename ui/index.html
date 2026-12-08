@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>K-Means Clustering — Test API</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      margin: 0;
+    }
+    .card {
+      background: #1e293b;
+      padding: 2rem;
+      border-radius: 12px;
+      width: 100%;
+      max-width: 420px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.4);
+    }
+    h1 { font-size: 1.35rem; margin-top: 0; }
+    label { display: block; font-size: 0.9rem; margin-top: 0.8rem; color: #cbd5e1; }
+    input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 0.55rem;
+      margin-top: 0.25rem;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: #0f172a;
+      color: #fff;
+    }
+    button {
+      width: 100%;
+      margin-top: 1.2rem;
+      padding: 0.7rem;
+      border: none;
+      border-radius: 8px;
+      background: #2563eb;
+      color: white;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: #1d4ed8; }
+    .result {
+      margin-top: 1.2rem;
+      padding: 0.9rem;
+      border-radius: 8px;
+      background: #0f172a;
+      border-left: 4px solid #22c55e;
+      font-family: monospace;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Prédiction Cluster K-Means</h1>
+    <form id="predict-form">
+      <label>Âge (age)</label>
+      <input type="number" id="age" value="39" required />
+
+      <label>Niveau d'études (education_num)</label>
+      <input type="number" id="education_num" value="13" required />
+
+      <label>Gain en capital (capital_gain)</label>
+      <input type="number" id="capital_gain" value="2174" required />
+
+      <label>Perte en capital (capital_loss)</label>
+      <input type="number" id="capital_loss" value="0" required />
+
+      <label>Heures / semaine (hours_per_week)</label>
+      <input type="number" id="hours_per_week" value="40" required />
+
+      <button type="submit">Prédire le cluster</button>
+    </form>
+    <div class="result" id="result">En attente d'une requête...</div>
+  </div>
+
+  <script>
+    const API_URL = "http://localhost:8000/predict";
+    document.getElementById("predict-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const resultEl = document.getElementById("result");
+      resultEl.textContent = "Calcul en cours...";
+
+      const payload = {
+        age: Number(document.getElementById("age").value),
+        education_num: Number(document.getElementById("education_num").value),
+        capital_gain: Number(document.getElementById("capital_gain").value),
+        capital_loss: Number(document.getElementById("capital_loss").value),
+        hours_per_week: Number(document.getElementById("hours_per_week").value),
+      };
+
+      try {
+        const res = await fetch(API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        resultEl.textContent = JSON.stringify(data, null, 2);
+      } catch (err) {
+        resultEl.textContent = "Erreur : " + err.message;
+      }
+    });
+  </script>
+</body>
+</html>
