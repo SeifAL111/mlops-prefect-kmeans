@@ -1,0 +1,46 @@
+services:
+  logstash:
+    image: docker.elastic.co/logstash/logstash:8.17.6
+    container_name: mlops-logstash
+    volumes:
+      - ./logstash/pipeline/logstash.conf:/usr/share/logstash/pipeline/logstash.conf:ro
+    ports:
+      - "5044:5044"
+    networks:
+      - monitoring-net
+
+  filebeat:
+    image: docker.elastic.co/beats/filebeat:8.17.6
+    container_name: mlops-filebeat
+    user: root
+    command: ["-e", "--strict.perms=false"]
+    volumes:
+      - ./filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - ../logs:/usr/share/filebeat/ml_logs:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - monitoring-net
+    depends_on:
+      - logstash
+
+  metricbeat:
+    image: docker.elastic.co/beats/metricbeat:8.17.6
+    container_name: mlops-metricbeat
+    user: root
+    command: ["-e", "--strict.perms=false"]
+    volumes:
+      - ./metricbeat/metricbeat.yml:/usr/share/metricbeat/metricbeat.yml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /proc:/hostfs/proc:ro
+      - /sys/fs/cgroup:/hostfs/sys/fs/cgroup:ro
+      - /:/hostfs:ro
+    networks:
+      - monitoring-net
+    depends_on:
+      - logstash
+
+networks:
+  monitoring-net:
+    external: true
+    name: ml_project_monitoring-net

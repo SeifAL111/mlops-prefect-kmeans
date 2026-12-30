@@ -1,0 +1,16 @@
+filebeat.inputs:
+  - type: log
+    enabled: true
+    paths:
+      - /usr/share/filebeat/ml_logs/*.log
+    fields:
+      project: mlops-prefect-kmeans
+    fields_under_root: true
+
+  - type: container
+    enabled: true
+    paths:
+      - /var/lib/docker/containers/*/*.log
+
+output.logstash:
+  hosts: ["logstash:5044"]

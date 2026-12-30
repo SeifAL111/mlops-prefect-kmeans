@@ -1,0 +1,14 @@
+metricbeat.modules:
+  - module: system
+    metricsets: ["cpu", "memory", "load"]
+    enabled: true
+    period: 15s
+
+  - module: docker
+    metricsets: ["container", "cpu", "memory"]
+    hosts: ["unix:///var/run/docker.sock"]
+    enabled: true
+    period: 15s
+
+output.logstash:
+  hosts: ["logstash:5044"]

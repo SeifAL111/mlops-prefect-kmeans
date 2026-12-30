@@ -28,9 +28,7 @@ def configure_mlflow(
 
 
 def prepare_data(file_path: str = "adult.data"):
-    """
-    Charge et prétraite le dataset Adult pour le clustering K-Means.
-    """
+    """Charge et prétraite le dataset Adult pour le clustering K-Means."""
     col_names = [
         "age",
         "workclass",
@@ -69,6 +67,18 @@ def _safe_log_artifact(filepath: str, artifact_path: str) -> None:
         print(f"Avertissement artefact MLflow ({artifact_path}) ignoré : {exc}")
 
 
+def _safe_push_to_elasticsearch(run_id: str | None) -> None:
+    """Envoie le run MLflow vers Elasticsearch sans bloquer le pipeline."""
+    if not run_id:
+        return
+    try:
+        from es_logger import push_mlflow_run_to_elasticsearch
+
+        push_mlflow_run_to_elasticsearch(run_id)
+    except Exception as exc:
+        print(f"Avertissement Elasticsearch (run={run_id}) ignoré : {exc}")
+
+
 def train_model(
     X_processed,
     n_clusters: int = 4,
@@ -76,7 +86,7 @@ def train_model(
     n_init: int = 10,
     log_mlflow: bool = True,
 ):
-    """Entraîne un modèle K-Means et consigne paramètres et métriques dans MLflow."""
+    """Entraîne un modèle K-Means et consigne paramètres et métriques dans MLflow + Elasticsearch."""
     kmeans = KMeans(
         n_clusters=n_clusters,
         random_state=random_state,
@@ -87,13 +97,16 @@ def train_model(
 
     if log_mlflow:
         configure_mlflow(tracking_uri=TRACKING_URI, experiment_name=EXPERIMENT_NAME)
-        with mlflow.start_run(run_name=f"kmeans_k{n_clusters}"):
+        run_id = None
+        with mlflow.start_run(run_name=f"kmeans_k{n_clusters}") as run:
             mlflow.log_param("n_clusters", n_clusters)
             mlflow.log_param("random_state", random_state)
             mlflow.log_param("n_init", n_init)
             mlflow.log_param("features", ", ".join(FEATURES))
             mlflow.log_param("n_samples", len(X_processed))
             mlflow.log_metric("inertia", float(kmeans.inertia_))
+            run_id = run.info.run_id
+        _safe_push_to_elasticsearch(run_id)
 
     return kmeans
 
@@ -113,8 +126,11 @@ def save_model(
         if active_run is not None:
             _safe_log_artifact(filepath, artifact_path="serialized_model")
         else:
-            with mlflow.start_run(run_name="save_model_artifact"):
+            run_id = None
+            with mlflow.start_run(run_name="save_model_artifact") as run:
                 _safe_log_artifact(filepath, artifact_path="serialized_model")
+                run_id = run.info.run_id
+            _safe_push_to_elasticsearch(run_id)
 
 
 def evaluate_model(
@@ -132,9 +148,13 @@ def evaluate_model(
         active_run = mlflow.active_run()
         if active_run is not None:
             mlflow.log_metric("silhouette_score", score)
+            _safe_push_to_elasticsearch(active_run.info.run_id)
         else:
-            with mlflow.start_run(run_name="evaluate_kmeans"):
+            run_id = None
+            with mlflow.start_run(run_name="evaluate_kmeans") as run:
                 mlflow.log_metric("silhouette_score", score)
+                run_id = run.info.run_id
+            _safe_push_to_elasticsearch(run_id)
 
     return score
 
